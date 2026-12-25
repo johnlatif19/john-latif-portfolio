@@ -26,26 +26,8 @@ function buildContent() {
       <span class="tags">${group.tags.map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join("")}</span>
     </li>`).join("");
 
-  /* projects */
-  const projects = $("#projects");
-  projects.innerHTML = CONTENT.projects.map((p, i) => {
-    const link = p.link && p.link !== "#" ? p.link : "#";
-    const external = /^https?:/i.test(link);
-    return `
-    <article class="card reveal${p.placeholder ? " is-placeholder" : ""}">
-      <div class="card-top">
-        <span class="card-idx">${String(i + 1).padStart(2, "0")} / ${String(CONTENT.projects.length).padStart(2, "0")}</span>
-        <span class="card-year">${escapeHtml(p.year || "")}</span>
-      </div>
-      <h3>${escapeHtml(p.title)}</h3>
-      <p>${escapeHtml(p.description)}</p>
-      <div class="card-foot">
-        <span class="card-tags">${(p.tags || []).map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join("")}</span>
-        <a class="card-go" href="${link}"${external ? ' target="_blank" rel="noopener noreferrer"' : ""}>View</a>
-      </div>
-    </article>`;
-  }).join("");
-
+  /* projects are rendered by renderProjects() so they follow the language */
+  renderProjects();
   /* socials */
   $("#socials").innerHTML = CONTENT.socials.map((s) =>
     `<li><a href="${s.href}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.label)}</a></li>`
@@ -73,6 +55,47 @@ function buildContent() {
     `<label class="swatch swatch-custom" aria-label="Custom color">
        <input type="color" id="colorInput" value="${current}">
      </label>`;
+}
+
+/* projects are rebuilt whenever the language changes, so each card can show
+   its Arabic title and description when the page is in Arabic */
+let renderedLang = null;
+
+function renderProjects() {
+  if (lang === renderedLang) return;
+  renderedLang = lang;
+
+  const projects = $("#projects");
+  if (!projects) return;
+
+  const ar = lang === "ar";
+
+  projects.innerHTML = CONTENT.projects.map((p, i) => {
+    const link = p.link && p.link !== "#" ? p.link : "#";
+    const external = /^https?:/i.test(link);
+    const title = (ar && p.titleAr) || p.title || "";
+    const description = (ar && p.descriptionAr) || p.description || "";
+    return `
+    <article class="card reveal${p.placeholder ? " is-placeholder" : ""}">
+      <div class="card-top">
+        <span class="card-idx">${String(i + 1).padStart(2, "0")} / ${String(CONTENT.projects.length).padStart(2, "0")}</span>
+        <span class="card-year">${escapeHtml(p.year || "")}</span>
+      </div>
+      <h3>${escapeHtml(title)}</h3>
+      <p>${escapeHtml(description)}</p>
+      <div class="card-foot">
+        <span class="card-tags">${(p.tags || []).map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join("")}</span>
+        <a class="card-go" href="${link}"${external ? ' target="_blank" rel="noopener noreferrer"' : ""}>View</a>
+      </div>
+    </article>`;
+  }).join("");
+
+  /* cards rebuilt after the first paint are already on screen: show them */
+  projects.querySelectorAll(".card").forEach((c) => c.classList.add("is-in"));
+
+  /* the "swap these placeholders" note disappears once real projects are in */
+  const note = document.querySelector('.note[data-i18n="work.note"]');
+  if (note) note.hidden = !CONTENT.projects.some((p) => p.placeholder);
 }
 
 function escapeHtml(s = "") {
@@ -104,6 +127,8 @@ function applyLang(next) {
 
   const btn = $("#lang");
   if (btn) btn.innerHTML = `<span>${lang === "ar" ? "EN" : "AR"}</span>`;
+
+  renderProjects();
   try { localStorage.setItem("jl-lang", lang); } catch { /* private mode */ }
 }
 
