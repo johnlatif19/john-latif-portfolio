@@ -13,7 +13,7 @@ export const CONTENT = {
   lede: "I build interfaces that move — then make them fast.",
   availability: "Open to junior roles",
   location: "Alexandria, Egypt",
-  email: "hello@example.com",          // ← your real email
+  whatsapp: "https://wa.me/johnlatiff",  // ← your WhatsApp link, exactly as it should open
 
   /* ---------- the hero ----------
      The site always OPENS on the robot. `figure` is what the burn reveals:
@@ -130,6 +130,7 @@ export const UI = {
     "work.note": "Placeholder projects — swap them in assets/js/content.js",
     "contact.eyebrow": "Contact",
     "contact.title": "Open to junior developer roles.",
+    "contact.whatsapp": "WhatsApp",
     "contact.built": "Built with Three.js, no build step."
   },
 
@@ -176,6 +177,7 @@ export const UI = {
     "work.note": "مشاريع مؤقتة — غيّرها من assets/js/content.js",
     "contact.eyebrow": "تواصل",
     "contact.title": "متاح لوظايف junior developer.",
+    "contact.whatsapp": "واتساب",
     "contact.built": "مبني بـ Three.js، من غير build step."
   }
 };
