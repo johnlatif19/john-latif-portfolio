@@ -5,6 +5,7 @@
 
 import { CONTENT, UI } from "./content.js";
 import { createStage } from "./scene.js";
+import { introWanted, playIntro } from "./intro.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -328,10 +329,30 @@ function boot() {
   window.addEventListener("pointerup", lift);
   window.addEventListener("pointercancel", lift);
 
-  /* hide the loader once the first frame is up */
-  const ready = () => {
+  /* hide the loader once the first frame is up. If the tiled intro is due, it
+     owns the screen first and calls this when it is done. */
+  let readyStarted = false;
+  let readyDone = false;
+  const finishReady = () => {
+    if (readyDone) return;
+    readyDone = true;
     document.body.classList.add("ready");
     updateScroll();
+  };
+  const ready = () => {
+    if (readyStarted) return;
+    readyStarted = true;
+    if (introWanted()) {
+      try {
+        playIntro(finishReady);
+      } catch (e) {
+        finishReady();
+      }
+      /* the intro caps itself; this is the belt to its braces */
+      setTimeout(finishReady, 5200);
+    } else {
+      finishReady();
+    }
   };
   if (document.readyState === "complete") setTimeout(ready, 220);
   else window.addEventListener("load", () => setTimeout(ready, 220));
