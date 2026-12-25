@@ -26,6 +26,15 @@ function applyBurn(mat, uniforms) {
     shader.uniforms.uBurn = uniforms.uBurn;
     shader.uniforms.uYMin = uniforms.uYMin;
     shader.uniforms.uYMax = uniforms.uYMax;
+    shader.uniforms.uHover = uniforms.uHover;
+    shader.uniforms.uRes = uniforms.uRes;
+    shader.uniforms.uHoverAmt = uniforms.uHoverAmt;
+    shader.uniforms.uHoverR = uniforms.uHoverR;
+    shader.uniforms.uAspect = uniforms.uAspect;
+    shader.uniforms.uHasPhoto = uniforms.uHasPhoto;
+    shader.uniforms.uPhotoBox = uniforms.uPhotoBox;
+    shader.uniforms.uPhoto = uniforms.uPhoto;
+    shader.uniforms.uRobotInv = uniforms.uRobotInv;
 
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vWPos;")
@@ -39,6 +48,15 @@ function applyBurn(mat, uniforms) {
         uniform float uBurn;
         uniform float uYMin;
         uniform float uYMax;
+        uniform vec2 uHover;
+        uniform vec2 uRes;
+        uniform float uHoverAmt;
+        uniform float uHoverR;
+        uniform float uAspect;
+        uniform float uHasPhoto;
+        uniform vec4 uPhotoBox;
+        uniform mat4 uRobotInv;
+        uniform sampler2D uPhoto;
         varying vec3 vWPos;
         float bh(vec3 p){
           p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
@@ -61,6 +79,28 @@ function applyBurn(mat, uniforms) {
         if (field < front) discard;
         float ember = smoothstep(0.10, 0.0, field - front);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.7, 0.44, 0.07), ember * 0.95);
+
+        /* hover reveal: a soft round window through the shell, showing the photo.
+           Same ember colour as the burn, so it reads as the same material. */
+        if (uHoverAmt > 0.002 && uHasPhoto > 0.5) {
+          vec2 sp = gl_FragCoord.xy / uRes * 2.0 - 1.0;
+          vec2 hv = (sp - uHover) * vec2(uAspect, 1.0);
+          float hd = length(hv);
+          float r = uHoverR;
+          float inside = 1.0 - smoothstep(r * 0.93, r, hd);
+          if (inside > 0.002) {
+            vec2 uv = vec2((sp.x - uPhotoBox.x) / uPhotoBox.z,
+                           (sp.y - uPhotoBox.y) / uPhotoBox.w);
+            vec3 me = texture2D(uPhoto, clamp(uv, 0.002, 0.998)).rgb;
+            /* shading so the window reads as depth, not a sticker */
+            float vign = smoothstep(r, r * 0.45, hd);
+            me *= mix(0.45, 1.0, vign);
+            me = mix(me, me * vec3(1.08, 1.0, 0.92), 0.7);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, me, inside * uHoverAmt);
+          }
+          float rim = smoothstep(r * 0.95, r * 1.0, hd) * (1.0 - smoothstep(r * 1.0, r * 1.045, hd));
+          gl_FragColor.rgb += vec3(1.9, 0.52, 0.10) * rim * uHoverAmt * 1.35;
+        }
         #include <tonemapping_fragment>`);
   };
   mat.needsUpdate = true;
@@ -269,6 +309,22 @@ export function createStage(canvas, opts = {}) {
 
   const burnU = { uBurn: { value: 0 }, uYMin: { value: -0.40 }, uYMax: { value: 0.40 } };
 
+  /* hover reveal uniforms (shares the burn material, no extra pass) */
+  const blankTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
+  blankTex.needsUpdate = true;
+  const hoverU = {
+    uHover: { value: new THREE.Vector2(0, 0) },
+    uRes: { value: new THREE.Vector2(1, 1) },
+    uHoverAmt: { value: 0 },
+    uHoverR: { value: 0.3 },
+    uAspect: { value: 1 },
+    uHasPhoto: { value: 0 },
+    uPhotoBox: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uPhoto: { value: blankTex },
+    uRobotInv: { value: new THREE.Matrix4() }
+  };
+  Object.assign(burnU, hoverU);
+
   const emberMat = new THREE.ShaderMaterial({
     uniforms: {
       uBurn: burnU.uBurn,
@@ -356,7 +412,16 @@ export function createStage(canvas, opts = {}) {
       photoMat.map = makePhotoTexture(img, img.width / img.height);
       photoMat.needsUpdate = true;
       photoLoaded = true;
-      tex.dispose();
+
+      /* the same image is sampled by the hover shader */
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+      tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+      hoverU.uPhoto.value = tex;
+      hoverU.uHasPhoto.value = 1;
+      photoAspect.value = tex.image.width / tex.image.height;
+      refreshBounds();
     },
     undefined,
     () => {
@@ -394,6 +459,13 @@ export function createStage(canvas, opts = {}) {
   const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
   let drag = { on: false, x: 0, y: 0, vel: 0 };
   let hoodieSpin = 0;
+  let hoverAmt = 0;
+  let hoverHit = false;
+  let pointerActive = true;
+  let lastHitTest = 0;
+  const hoverPos = new THREE.Vector2(0, 0);
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
   let t = 0;
   let last = performance.now();
   let raf = 0;
@@ -423,6 +495,11 @@ export function createStage(canvas, opts = {}) {
     laptopRoot.scale.setScalar(isMobile ? 0.92 : 0.98);
 
     camera.position.z = isMobile ? 4.7 : 3.4;
+
+    const buf = new THREE.Vector2();
+    renderer.getDrawingBufferSize(buf);
+    hoverU.uRes.value.copy(buf);
+    hoverU.uAspect.value = W / H;
   }
 
   /* burn mapping needs the robot's real height on screen */
@@ -431,6 +508,49 @@ export function createStage(canvas, opts = {}) {
     const box = new THREE.Box3().setFromObject(shellRobot.group);
     burnU.uYMin.value = box.min.y;
     burnU.uYMax.value = box.max.y;
+
+  }
+
+  /* the robot's on-screen rect, so the reveal lines up with his body:
+     his head sits over the robot's head, his feet over its feet */
+  const cornerV = new THREE.Vector3();
+  const robotLocalBox = new THREE.Box3();
+  (function measureRobot() {
+    robotRoot.updateMatrixWorld(true);
+    const world = new THREE.Box3().setFromObject(shellRobot.group);
+    const inv = new THREE.Matrix4().copy(robotRoot.matrixWorld).invert();
+    robotLocalBox.copy(world).applyMatrix4(inv);
+  })();
+  const photoAspect = { value: 0.8 };
+
+  const rectM = new THREE.Matrix4();
+  function updatePhotoRect() {
+    /* front-facing transform only: the robot idles on Y, and the photo must not
+       swim across the shell as it turns */
+    rectM.makeRotationY(0);
+    rectM.scale(robotRoot.scale);
+    rectM.setPosition(robotRoot.position);
+    let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+    const b = robotLocalBox;
+    for (let i = 0; i < 8; i++) {
+      cornerV.set(
+        (i & 1) ? b.max.x : b.min.x,
+        (i & 2) ? b.max.y : b.min.y,
+        (i & 4) ? b.max.z : b.min.z
+      );
+      cornerV.applyMatrix4(rectM).project(camera);
+      if (cornerV.x < minX) minX = cornerV.x;
+      if (cornerV.x > maxX) maxX = cornerV.x;
+      if (cornerV.y < minY) minY = cornerV.y;
+      if (cornerV.y > maxY) maxY = cornerV.y;
+    }
+    const bw = Math.max(0.001, maxX - minX);
+    const bh = Math.max(0.001, maxY - minY);
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    /* cover the box without stretching the photo */
+    const h = Math.max(bh, bw / photoAspect.value);
+    const w = h * photoAspect.value;
+    hoverU.uPhotoBox.value.set(cx - w / 2, cy - h / 2, w, h);
   }
 
   /* ---------- burn materials ---------- */
@@ -484,6 +604,31 @@ export function createStage(canvas, opts = {}) {
       });
       robotShadow.material.opacity = 0.5 * w.robot * (1 - burn * 0.7);
 
+      /* ---- hover reveal: a soft window through the shell, over the pointer ---- */
+      const hoverAllowed = !reduced && pointerActive && heroP < 0.18 && w.robot > 0.9;
+      if (t - lastHitTest > 0.07) {
+        lastHitTest = t;
+        hoverHit = false;
+        if (hoverAllowed && photoLoaded) {
+          ndc.set(pointer.tx, -pointer.ty);
+          raycaster.setFromCamera(ndc, camera);
+          hoverHit = raycaster.intersectObjects(shellRobot.group.children, true).length > 0;
+        }
+      }
+      const hoverWant = hoverAllowed && hoverHit ? 1 : 0;
+      hoverAmt = lerp(hoverAmt, hoverWant, 1 - Math.exp(-dt / (hoverWant ? 0.20 : 0.13)));
+      if (hoverAmt < 0.002) hoverAmt = 0;
+
+      /* eased growth from 0, plus a slow breath while held */
+      const hoverEase = hoverAmt * hoverAmt * (3 - 2 * hoverAmt);
+      const breathe = 1 + Math.sin(t * 2.1) * 0.055 * hoverEase;
+      hoverPos.x = lerp(hoverPos.x, pointer.tx, Math.min(1, dt * 9));
+      hoverPos.y = lerp(hoverPos.y, -pointer.ty, Math.min(1, dt * 9));
+      hoverU.uHover.value.copy(hoverPos);
+      hoverU.uHoverAmt.value = hoverEase;
+      hoverU.uHoverR.value = (isMobile ? 0.18 : 0.23) * (0.05 + 0.95 * hoverEase) * breathe;
+      if (hoverAmt > 0 || hoverWant) updatePhotoRect();
+
       embers.visible = burn > 0.001 && burn < 0.999;
       emberMat.uniforms.uTime.value = t;
       emberMat.uniforms.uFade.value = w.robot;
@@ -496,15 +641,17 @@ export function createStage(canvas, opts = {}) {
       photoGroup.visible = usePhoto && reveal > 0.001 && w.robot > 0.03;
       coreRobot.group.visible = !usePhoto && reveal > 0.001;
 
+      /* framing is set every frame, visible or not: the hover reveal reads this
+         plane's on-screen rect, and it must match the photo that lands there */
+      photoGroup.scale.setScalar(photoGroup.visible ? 0.94 + 0.06 * reveal : 1);
+      photoGroup.position.set(isMobile ? 0 : 0.06, 0.03, 0);
+      photoGroup.rotation.y = -robotRoot.rotation.y + pointer.x * 0.05;
+      photoGroup.rotation.x = -robotRoot.rotation.x;
+
       if (photoGroup.visible) {
         photoMat.opacity = reveal * w.robot;
         cardMat.opacity = reveal * w.robot;
         glowMat.opacity = reveal * w.robot * 0.9;
-        const s = 0.94 + 0.06 * reveal;
-        photoGroup.scale.setScalar(s);
-        photoGroup.position.set(isMobile ? 0 : 0.06, 0.03, 0);
-        photoGroup.rotation.y = -robotRoot.rotation.y + pointer.x * 0.05;
-        photoGroup.rotation.x = -robotRoot.rotation.x;
       }
       if (coreRobot.group.visible) {
         const o = reveal * w.robot;
@@ -618,6 +765,10 @@ export function createStage(canvas, opts = {}) {
     setPointer(nx, ny) {
       pointer.tx = nx;
       pointer.ty = ny;
+      pointerActive = true;
+    },
+    setPointerActive(v) {
+      pointerActive = !!v;
     },
     setHoodieColor(hex) {
       hoodie.setColor(hex);
