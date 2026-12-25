@@ -577,6 +577,14 @@ body.ready .display .line:nth-child(2) .word{animation-delay:.1s}
   border-top:1px solid var(--line);
 }
 .contact-title{margin-bottom:clamp(1.5rem,4vw,2.5rem)}
+.mail-label{
+  font-family:var(--mono);
+  font-size:.7rem;
+  letter-spacing:.18em;
+  text-transform:uppercase;
+  color:var(--dim);
+  margin:0 0 .9rem;
+}
 .mail{
   display:inline-flex;
   align-items:flex-start;
