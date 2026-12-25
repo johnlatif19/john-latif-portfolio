@@ -1,366 +1,410 @@
 /* ============================================================
-   main.js — page wiring: content, language, scroll, reveal.
-   The 3D lives in scene.js. You should not need to edit this file.
+   intro.js — the tiled "JL" opening.
+
+   A wall of small tiles, two letters built out of the same tiles
+   that fly in and snap together, a beat of drift, then they
+   break toward the camera and the frame goes white into the hero.
+
+   Rules it keeps:
+     - plays once per session (sessionStorage)
+     - never traps you: skip button, Esc/Enter, 5s hard cap
+     - prefers-reduced-motion: skipped completely
+     - no WebGL: falls back to the plain JL mark
+     - it owns its own renderer and disposes of it
    ============================================================ */
 
-import { CONTENT, UI } from "./content.js";
-import { createStage } from "./scene.js";
-import { introWanted, playIntro } from "./intro.js";
+import * as THREE from "three";
 
-const $ = (sel, root = document) => root.querySelector(sel);
-const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+const KEY = "jl-intro";
+const TOTAL = 4.05;          // seconds until the white-out
+const CAP = 5000;            // ms, absolute
+
+const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/* ------------------------------------------------------------
-   1. content → DOM
-   ------------------------------------------------------------ */
-
-function buildContent() {
-  /* stack */
-  const stackList = $("#stackList");
-  stackList.innerHTML = CONTENT.stack.map((group, i) => `
-    <li class="stack-row reveal">
-      <span class="idx">${String(i + 1).padStart(2, "0")}</span>
-      <span class="name">${escapeHtml(group.name)}</span>
-      <span class="tags">${group.tags.map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join("")}</span>
-    </li>`).join("");
-
-  /* projects */
-  const projects = $("#projects");
-  projects.innerHTML = CONTENT.projects.map((p, i) => {
-    const link = p.link && p.link !== "#" ? p.link : "#";
-    const external = /^https?:/i.test(link);
-    return `
-    <article class="card reveal${p.placeholder ? " is-placeholder" : ""}">
-      <div class="card-top">
-        <span class="card-idx">${String(i + 1).padStart(2, "0")} / ${String(CONTENT.projects.length).padStart(2, "0")}</span>
-        <span class="card-year">${escapeHtml(p.year || "")}</span>
-      </div>
-      <h3>${escapeHtml(p.title)}</h3>
-      <p>${escapeHtml(p.description)}</p>
-      <div class="card-foot">
-        <span class="card-tags">${(p.tags || []).map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join("")}</span>
-        <a class="card-go" href="${link}"${external ? ' target="_blank" rel="noopener noreferrer"' : ""}>View</a>
-      </div>
-    </article>`;
-  }).join("");
-
-  /* socials */
-  $("#socials").innerHTML = CONTENT.socials.map((s) =>
-    `<li><a href="${s.href}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.label)}</a></li>`
-  ).join("");
-
-  /* whatsapp — the href is used exactly as written in content.js */
-  const mail = $("#mailLink");
-  const wa = CONTENT.whatsapp || "";
-  mail.href = wa;
-  /* the words on the link are the name, not the URL: the link still opens the
-     exact string above */
-  $("#mailText").textContent = CONTENT.whatsappLabel || "John Latif";
-
-  /* year */
-  $("#year").textContent = String(new Date().getFullYear());
-
-  /* swatches from the content object */
-  const swatches = $("#swatches");
-  const palette = CONTENT.hoodie?.palette || ["#e8e2d4"];
-  const current = (CONTENT.hoodie?.color || palette[0]).toLowerCase();
-  swatches.innerHTML =
-    palette.map((c) => `
-      <button type="button" class="swatch${c.toLowerCase() === current ? " is-active" : ""}"
-        data-color="${c}" style="--c:${c}" aria-label="${c}"></button>`).join("") +
-    `<label class="swatch swatch-custom" aria-label="Custom color">
-       <input type="color" id="colorInput" value="${current}">
-     </label>`;
+export function introWanted() {
+  try {
+    if (sessionStorage.getItem(KEY)) return false;
+  } catch (e) {
+    return false;
+  }
+  return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function escapeHtml(s = "") {
-  return String(s).replace(/[&<>"']/g, (c) => (
-    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
-  ));
+function markPlayed() {
+  try { sessionStorage.setItem(KEY, "1"); } catch (e) { /* private mode: fine */ }
 }
 
-/* ------------------------------------------------------------
-   2. language (EN / AR)
-   ------------------------------------------------------------ */
+/* Draw the letters big, then read them back as a grid of on/off cells.
+   Big canvas first, so the cell grid is a clean average, not a jag of pixels. */
+const FONT = (s) => `900 ${s}px "Arial Black","Helvetica Neue",Impact,"DejaVu Sans",sans-serif`;
 
-let lang = "en";
-try { lang = localStorage.getItem("jl-lang") || "en"; } catch { lang = "en"; }
-
-function applyLang(next) {
-  lang = next === "ar" ? "ar" : "en";
-  const dict = UI[lang] || UI.en;
-  const fallback = UI.en;
-
-  document.documentElement.lang = lang;
-  document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
-
-  $$("[data-i18n]").forEach((el) => {
-    const key = el.getAttribute("data-i18n");
-    const value = dict[key] ?? fallback[key];
-    if (typeof value === "string") el.textContent = value;
-  });
-
-  const btn = $("#lang");
-  if (btn) btn.innerHTML = `<span>${lang === "ar" ? "EN" : "AR"}</span>`;
-  try { localStorage.setItem("jl-lang", lang); } catch { /* private mode */ }
+/* the same fitting for the cell grid and for the glow, so they line up */
+function fitFont(x, W, H, text) {
+  let size = H * 0.98;
+  x.font = FONT(size);
+  const w = x.measureText(text).width;
+  const maxW = W * 0.9;
+  if (w > maxW) {
+    size *= maxW / w;
+    x.font = FONT(size);
+  }
+  return size;
 }
 
-/* ------------------------------------------------------------
-   3. the 3D stage + scroll
-   ------------------------------------------------------------ */
+function letterGrid(text, cols, rows) {
+  const W = cols * 20, H = rows * 20;
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const x = c.getContext("2d");
+  x.fillStyle = "#fff";
+  x.textAlign = "center";
+  x.textBaseline = "middle";
+  const size = fitFont(x, W, H, text);
+  if ("letterSpacing" in x) x.letterSpacing = Math.round(size * 0.05) + "px";
+  x.fillText(text, W / 2, H / 2 + H * 0.015);
+  /* then outline it: the outline is what makes the strokes read as solid
+     blocks instead of a thin panel */
+  x.lineJoin = "round";
+  x.lineCap = "round";
+  x.strokeStyle = "#fff";
+  x.lineWidth = size * 0.1;
+  x.strokeText(text, W / 2, H / 2 + H * 0.015);
 
-const stageSections = $$("[data-stage]");
-let stage = null;
-
-function measure() {
-  const vh = window.innerHeight;
-  const out = { active: null, hero: 0, hoodie: 0, laptop: 0 };
-
-  for (const el of stageSections) {
-    const r = el.getBoundingClientRect();
-    const span = Math.max(1, r.height - vh);
-    const p = clamp01(-r.top / span);
-    const name = el.dataset.stage;
-    out[name] = p;
-
-    const covering = r.top <= 1 && r.bottom >= vh - 1;
-    if (covering) out.active = name;
+  const data = x.getImageData(0, 0, W, H).data;
+  const g = [];
+  for (let j = 0; j < rows; j++) {
+    const row = [];
+    for (let i = 0; i < cols; i++) {
+      let sum = 0;
+      for (let y = 0; y < 20; y++) {
+        for (let xx = 0; xx < 20; xx++) {
+          sum += data[(((j * 20 + y) * W) + (i * 20 + xx)) * 4 + 3];
+        }
+      }
+      row.push(sum / (20 * 20 * 255) > 0.42 ? 1 : 0);
+    }
+    g.push(row);
   }
 
-  /* page-level state for the copy blocks */
-  const hero = stageSections.find((s) => s.dataset.stage === "hero");
-  const hr = hero.getBoundingClientRect();
-  const heroP = out.hero;
-
-  const heroCopy = $("#heroCopy");
-  const burnCopy = $("#burnCopy");
-  const revealCopy = $("#revealCopy");
-  const cue = $("#scrollCue");
-
-  heroCopy.classList.toggle("is-out", heroP > 0.2);
-  burnCopy.classList.toggle("is-in", heroP > 0.24 && heroP < 0.62);
-  revealCopy.classList.toggle("is-in", heroP > 0.68);
-  cue.classList.toggle("is-out", heroP > 0.02);
-
-  /* panels */
-  $(".stage-hoodie .panel")?.classList.toggle("is-in", out.hoodie > 0.12);
-  $(".stage-laptop .panel")?.classList.toggle("is-in", out.laptop > 0.08);
-
-  /* past the last stage? stop drawing the 3D entirely */
-  const pastStages = hr.bottom < 0 && $$("[data-stage]").every((s) => s.getBoundingClientRect().bottom < 0);
-  document.body.classList.toggle("scene-off", pastStages);
-
-  return out;
+  return g;
 }
 
-function updateScroll() {
-  const state = measure();
-  if (stage) stage.setState(state);
+export function playIntro(done) {
+  const loader = document.getElementById("loader");
+  const canvas = document.getElementById("introCanvas");
+  const skipBtn = document.getElementById("introSkip");
+  const flash = document.getElementById("introFlash");
+  if (!loader || !canvas || !flash) { markPlayed(); done(); return; }
 
-  /* rail */
-  const doc = document.documentElement;
-  const max = doc.scrollHeight - window.innerHeight;
-  const pct = max > 0 ? clamp01(window.scrollY / max) : 0;
-  const fill = $("#railFill");
-  if (fill) fill.style.height = `${(pct * 100).toFixed(1)}%`;
-
-  const label = $("#railLabel");
-  if (label) {
-    const current = state.active
-      ? stageSections.find((s) => s.dataset.stage === state.active)
-      : nearestBlock();
-    const name = current?.dataset.label || "Intro";
-    const index = String(
-      ["Intro", "Hoodie", "Screen", "About", "Stack", "Work", "Contact"].indexOf(name) + 1
-    ).padStart(2, "0");
-    label.textContent = `${index} — ${name}`;
-  }
-
-  document.body.classList.toggle("scrolled", window.scrollY > 40);
-}
-
-function nearestBlock() {
-  const vh = window.innerHeight;
-  let best = null;
-  let bestD = Infinity;
-  for (const el of $$("[data-label]")) {
-    const r = el.getBoundingClientRect();
-    const d = Math.abs(r.top);
-    if (r.top < vh * 0.6 && d < bestD) { bestD = d; best = el; }
-  }
-  return best;
-}
-
-/* ------------------------------------------------------------
-   4. reveal on scroll
-   ------------------------------------------------------------ */
-
-function setupReveal() {
-  const items = $$(".reveal, .about-left, .about-right, .block-head, .contact-title, .mail, .contact-foot");
-  items.forEach((el, i) => {
-    if (!el.classList.contains("reveal")) el.classList.add("reveal");
-    if (i % 4 === 1) el.classList.add("reveal-d1");
-    if (i % 4 === 2) el.classList.add("reveal-d2");
-    if (i % 4 === 3) el.classList.add("reveal-d3");
-  });
-
-  if (reducedMotion || !("IntersectionObserver" in window)) {
-    items.forEach((el) => el.classList.add("is-in"));
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+  } catch (e) {
+    /* no WebGL: leave the plain JL mark exactly as it was */
+    markPlayed();
+    done();
     return;
   }
 
-  const io = new IntersectionObserver((entries) => {
-    for (const e of entries) {
-      if (e.isIntersecting) {
-        e.target.classList.add("is-in");
-        io.unobserve(e.target);
-      }
+  const mobile = window.innerWidth < 760;
+  const dprCap = mobile ? 1.5 : 1.7;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+
+  loader.classList.add("is-3d");
+  if (skipBtn) skipBtn.tabIndex = 0;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x08080a);
+  scene.fog = new THREE.Fog(0x08080a, 9, 20);
+
+  const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 60);
+  const camBase = new THREE.Vector3(mobile ? -0.55 : -0.95, mobile ? -0.32 : -0.58, 6.6);
+  camera.position.copy(camBase);
+  camera.lookAt(0, 0, 0);
+
+  /* ---------- light ---------- */
+  scene.add(new THREE.HemisphereLight(0x9fb4d4, 0x06060a, 0.7));
+  const key = new THREE.DirectionalLight(0xe8eefc, 1.35);
+  key.position.set(-3.2, 3.4, 4.2);
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0xbfd0ea, 0.3);
+  fill.position.set(2.4, -1.6, 2.2);
+  scene.add(fill);
+
+  /* ---------- letters first: measured, centred, then fitted to this screen ---------- */
+  const cols = mobile ? 42 : 76;
+  const rows = Math.round(cols / 2);
+  const grid = letterGrid("JL", cols, rows);
+
+  /* the real bounds of the drawn letters, so the monogram is centred on its
+     own box and sized from it, not from the whole grid */
+  let minI = cols, maxI = -1, minJ = rows, maxJ = -1;
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      if (!grid[j][i]) continue;
+      if (i < minI) minI = i;
+      if (i > maxI) maxI = i;
+      if (j < minJ) minJ = j;
+      if (j > maxJ) maxJ = j;
     }
-  }, { threshold: 0.12, rootMargin: "0px 0px -6% 0px" });
+  }
+  const bw = maxI - minI + 1;
+  const bh = maxJ - minJ + 1;
+  const cxi = (minI + maxI + 1) / 2;
+  const cyj = (minJ + maxJ + 1) / 2;
 
-  items.forEach((el) => io.observe(el));
-}
+  const halfH = Math.tan((38 / 2) * Math.PI / 180) * camBase.z;
+  const visW = 2 * halfH * (window.innerWidth / window.innerHeight);
+  const visH = 2 * halfH;
+  /* portrait gets a wider, shorter fit so the whole monogram clears the edges
+     with margin on every side; landscape sits at ~64% of the width */
+  const portrait = window.innerWidth / window.innerHeight < 0.85;
+  const fitW = portrait ? 0.74 : 0.96;
+  const fitH = portrait ? 0.46 : 0.76;
+  const cell = Math.min((visW * fitW) / bw, (visH * fitH) / bh);
+  const depth = cell * 2.0;
 
-/* ------------------------------------------------------------
-   5. hoodie colour + drag
-   ------------------------------------------------------------ */
+  /* ---------- the wall behind: same tiles, same grout, bigger than the frame ---------- */
+  const wallCell = cell * 2.2;
+  const wallGeo = new THREE.BoxGeometry(wallCell * 0.94, wallCell * 0.94, 0.06);
+  const wallMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const wallCols = Math.ceil((visW * 2.3) / wallCell);
+  const wallRows = Math.ceil((visH * 2.0) / wallCell);
+  const wall = new THREE.InstancedMesh(wallGeo, wallMat, wallCols * wallRows);
+  wall.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+  const tmpM = new THREE.Matrix4();
+  const tmpC = new THREE.Color();
+  let wi = 0;
+  for (let j = 0; j < wallRows; j++) {
+    for (let i = 0; i < wallCols; i++) {
+      tmpM.makeTranslation(
+        (i - wallCols / 2) * wallCell,
+        (wallRows / 2 - j) * wallCell,
+        -0.95
+      );
+      wall.setMatrixAt(wi, tmpM);
+      const v = 0.05 + Math.random() * 0.045;
+      tmpC.setRGB(v * 0.84, v * 0.94, v * 1.34);
+      wall.setColorAt(wi, tmpC);
+      wi++;
+    }
+  }
+  wall.instanceColor.needsUpdate = true;
+  scene.add(wall);
 
-function setupHoodie() {
-  const wrap = $("#swatches");
-  if (!wrap) return;
+  const cells = [];
+  const rimBars = [];
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      if (!grid[j][i]) continue;
+      const x = (i - cxi) * cell;
+      const y = (cyj - j) * cell;
+      cells.push({ x, y });
+      /* an edge bar wherever the block turns a corner: lower and right faces */
+      if (j === rows - 1 || !grid[j + 1][i]) rimBars.push({ x, y: y - cell * 0.44, w: cell * 0.82, h: cell * 0.1 });
+      if (i === cols - 1 || !grid[j][i + 1]) rimBars.push({ x: x + cell * 0.44, y, w: cell * 0.1, h: cell * 0.82 });
+    }
+  }
+  const N = cells.length;
 
-  wrap.addEventListener("click", (e) => {
-    const btn = e.target.closest(".swatch[data-color]");
-    if (!btn) return;
-    const hex = btn.dataset.color;
-    stage?.setHoodieColor(hex);
-    $$(".swatch", wrap).forEach((s) => s.classList.toggle("is-active", s === btn));
-    const input = $("#colorInput");
-    if (input) input.value = hex;
+  const tileGeo = new THREE.BoxGeometry(cell * 0.9, cell * 0.9, depth);
+  const tileMat = new THREE.MeshStandardMaterial({ color: 0xf7f4ec, roughness: 0.55, metalness: 0.03 });
+  const tiles = new THREE.InstancedMesh(tileGeo, tileMat, N);
+
+  const shadowMat = new THREE.MeshBasicMaterial({
+    color: 0x000000, transparent: true, opacity: 0.62, depthWrite: false
   });
+  const shadows = new THREE.InstancedMesh(tileGeo, shadowMat, N);
+  shadows.position.set(0.11, -0.17, -0.1);
 
-  const input = $("#colorInput");
-  input?.addEventListener("input", (e) => {
-    const hex = e.target.value;
-    stage?.setHoodieColor(hex);
-    $$(".swatch", wrap).forEach((s) => s.classList.remove("is-active"));
-    e.target.closest(".swatch")?.classList.add("is-active");
+  [tiles, shadows].forEach((m) => { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); });
+
+  /* the accent rim: thin ember lines on the block's lower and right edges,
+     crisp and following the tile edges, never a blur */
+  const rimMat = new THREE.MeshBasicMaterial({ color: 0xff5c2b, toneMapped: false, transparent: true, opacity: 0 });
+  const rims = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), rimMat, rimBars.length);
+  rimBars.forEach((b, k) => {
+    tmpM.makeScale(b.w, b.h, 0.03);
+    tmpM.setPosition(b.x, b.y, depth / 2 + 0.02);
+    rims.setMatrixAt(k, tmpM);
   });
+  scene.add(rims);
 
-  /* drag to spin */
-  const canvas = $("#scene");
-  if (!canvas) return;
+  const start = [];
+  const spin = [];
+  const delay = [];
+  const dir = [];
+  const q = new THREE.Quaternion();
+  const eul = new THREE.Euler();
+  const pos = new THREE.Vector3();
+  const scl = new THREE.Vector3();
 
-  canvas.addEventListener("pointerdown", (e) => {
-    if (!stage?.onHoodie()) return;
-    document.body.classList.add("scene-drag");
-    stage.startDrag(e.clientX, e.clientY);
-    canvas.setPointerCapture?.(e.pointerId);
-  });
-  canvas.addEventListener("pointermove", (e) => {
-    if (stage?.isDragging()) stage.moveDrag(e.clientX, e.clientY);
-  });
-  const end = () => {
-    document.body.classList.remove("scene-drag");
-    stage?.endDrag();
-  };
-  canvas.addEventListener("pointerup", end);
-  canvas.addEventListener("pointercancel", end);
-  window.addEventListener("pointerup", end);
-}
-
-/* ------------------------------------------------------------
-   6. boot
-   ------------------------------------------------------------ */
-
-function boot() {
-  buildContent();
-  applyLang(lang);
-  setupReveal();
-  setupHoodie();
-
-  $("#lang")?.addEventListener("click", () => applyLang(lang === "ar" ? "en" : "ar"));
-
-  const canvas = $("#scene");
-  try {
-    stage = createStage(canvas, {
-      isMobile: window.innerWidth < 900,
-      reducedMotion,
-      onPhotoError: () => console.warn("Hero photo failed to load — showing the robot instead.")
-    });
-    stage.start();
-  } catch (err) {
-    console.warn("3D unavailable:", err);
-    document.body.classList.add("scene-off");
+  /* scatter is measured in letter-blocks, so a phone and a laptop get
+     the same look instead of huge cubes on a narrow screen */
+  const blockW = cols * cell;
+  const blockH = rows * cell;
+  for (let i = 0; i < N; i++) {
+    const c = cells[i];
+    const a = Math.random() * Math.PI * 2;
+    const r = (0.4 + Math.random() * 0.95) * blockW;
+    start.push(new THREE.Vector3(
+      c.x + Math.cos(a) * r,
+      c.y + (Math.random() * 1.0 - 0.28) * blockH,
+      (0.25 + Math.random() * 1.05) * blockW
+    ));
+    spin.push(new THREE.Vector3(
+      (Math.random() - 0.5) * 7,
+      (Math.random() - 0.5) * 7,
+      (Math.random() - 0.5) * 7
+    ));
+    /* a few laggards stay loose while the rest lands */
+    delay.push(Math.random() < 0.08 ? 0.9 + Math.random() * 0.25 : Math.random() * 0.75);
+    dir.push(new THREE.Vector3(
+      (Math.random() - 0.5) * 1.6,
+      (Math.random() - 0.35) * 1.6,
+      1.2 + Math.random() * 2.2
+    ));
   }
 
-  updateScroll();
-
-  let ticking = false;
-  const onScroll = () => {
-    if (ticking) return;
-    ticking = true;
-    requestAnimationFrame(() => { updateScroll(); ticking = false; });
+  const place = (i, x, y, z, s, rx, ry, rz) => {
+    eul.set(rx, ry, rz);
+    q.setFromEuler(eul);
+    pos.set(x, y, z);
+    scl.setScalar(s);
+    tmpM.compose(pos, q, scl);
+    tiles.setMatrixAt(i, tmpM);
+    shadows.setMatrixAt(i, tmpM);
   };
-  window.addEventListener("scroll", onScroll, { passive: true });
-  window.addEventListener("resize", () => {
-    updateScroll();
-    stage?.refresh();
-  });
 
-  window.addEventListener("pointermove", (e) => {
-    const nx = (e.clientX / window.innerWidth) * 2 - 1;
-    const ny = (e.clientY / window.innerHeight) * 2 - 1;
-    stage?.setPointer(nx, ny);
-  }, { passive: true });
+  let assembled = false;
+  const t0 = performance.now();
 
-  /* a finger down is also a position: without this a tap would not open the
-     reveal until the finger moved */
-  window.addEventListener("pointerdown", (e) => {
-    const nx = (e.clientX / window.innerWidth) * 2 - 1;
-    const ny = (e.clientY / window.innerHeight) * 2 - 1;
-    stage?.setPointer(nx, ny);
-  }, { passive: true });
+  const frame = () => {
+    const t = (performance.now() - t0) / 1000;
 
-  /* touch: the reveal follows the finger and closes when it lifts */
-  const lift = (e) => { if (e.pointerType && e.pointerType !== "mouse") stage?.setPointerActive(false); };
-  window.addEventListener("pointerup", lift);
-  window.addEventListener("pointercancel", lift);
-
-  /* hide the loader once the first frame is up. If the tiled intro is due, it
-     owns the screen first and calls this when it is done. */
-  let readyStarted = false;
-  let readyDone = false;
-  const finishReady = () => {
-    if (readyDone) return;
-    readyDone = true;
-    document.body.classList.add("ready");
-    updateScroll();
-  };
-  const ready = () => {
-    if (readyStarted) return;
-    readyStarted = true;
-    if (introWanted()) {
-      try {
-        playIntro(finishReady);
-      } catch (e) {
-        finishReady();
+    if (!assembled) {
+      for (let i = 0; i < N; i++) {
+        const c = cells[i];
+        const p = clamp01((t - 0.10 - delay[i] * 0.95) / 0.78);
+        const e = easeOut(p);
+        const s = start[i];
+        const jitter = p >= 1 ? 0 : Math.sin(t * 3 + i) * 0.02 * (1 - e);
+        place(
+          i,
+          s.x + (c.x - s.x) * e + jitter,
+          s.y + (c.y - s.y) * e + jitter,
+          s.z + (0 - s.z) * e,
+          0.35 + 0.65 * e,
+          spin[i].x * (1 - e), spin[i].y * (1 - e), spin[i].z * (1 - e)
+        );
       }
-      /* the intro caps itself; this is the belt to its braces */
-      setTimeout(finishReady, 5200);
-    } else {
-      finishReady();
+      tiles.instanceMatrix.needsUpdate = true;
+      shadows.instanceMatrix.needsUpdate = true;
+      if (t > 2.0) assembled = true;
     }
-  };
-  if (document.readyState === "complete") setTimeout(ready, 220);
-  else window.addEventListener("load", () => setTimeout(ready, 220));
-  setTimeout(ready, 2600); // never leave the loader stuck
-}
 
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", boot);
-} else {
-  boot();
+    /* the break: everything leaves toward the camera */
+    if (t > 3.05) {
+      const k = (t - 3.05) / 0.95;
+      const e = k * k;
+      for (let i = 0; i < N; i++) {
+        const c = cells[i];
+        const d = dir[i];
+        place(
+          i,
+          c.x + d.x * e * 7,
+          c.y + d.y * e * 7,
+          d.z * e * 7,
+          Math.max(0.05, 1 - 0.55 * k),
+          k * d.x * 2.2, k * d.y * 2.2, k * d.z * 1.4
+        );
+      }
+      tiles.instanceMatrix.needsUpdate = true;
+      shadows.instanceMatrix.needsUpdate = true;
+    }
+
+    /* the rim lights up only once the blocks have landed */
+    rimMat.opacity = t < 3.05 ? clamp01((t - 1.35) / 0.5) : 1;
+
+    /* slow drift so the wall parallaxes */
+    const drift = t < 3.05 ? Math.min(1, t / 1.6) : 1;
+    camera.position.set(
+      camBase.x + Math.sin(t * 0.55) * 0.09 * drift,
+      camBase.y + Math.sin(t * 0.38 + 1.2) * 0.06 * drift,
+      camBase.z
+    );
+    camera.lookAt(0, 0, 0);
+
+    if (t > 3.5) {
+      flash.style.opacity = String(clamp01((t - 3.5) / 0.5));
+    }
+
+    renderer.render(scene, camera);
+
+    if (t >= TOTAL) { finish(true); return; }
+    raf = requestAnimationFrame(frame);
+  };
+
+  /* ---------- teardown ---------- */
+  let raf = 0;
+  let finished = false;
+  const capTimer = setTimeout(() => finish(true), CAP);
+
+  function dispose() {
+    loader.classList.remove("is-3d");
+    if (skipBtn) skipBtn.tabIndex = -1;
+    cancelAnimationFrame(raf);
+    clearTimeout(capTimer);
+    window.removeEventListener("keydown", onKey);
+    if (skipBtn) skipBtn.removeEventListener("click", onSkip);
+    window.removeEventListener("resize", onResize);
+    scene.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) o.material.dispose();
+    });
+    renderer.dispose();
+  }
+
+  function finish(whiteOut) {
+    if (finished) return;
+    finished = true;
+    markPlayed();
+    flash.style.opacity = whiteOut ? "1" : "0";
+    cancelAnimationFrame(raf);
+    window.removeEventListener("keydown", onKey);
+    if (skipBtn) skipBtn.removeEventListener("click", onSkip);
+    window.removeEventListener("resize", onResize);
+    clearTimeout(capTimer);
+    /* the loader (now white, or dark on a skip) fades out over its own
+       transition and hands the page to the hero */
+    done();
+    setTimeout(dispose, 1200);
+  }
+
+  function onSkip(e) {
+    if (e) { e.preventDefault(); e.stopPropagation(); }
+    finish(false);
+  }
+  function onKey(e) {
+    if (e.key === "Escape" || e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      finish(false);
+    }
+  }
+  function onResize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+  }
+
+  if (skipBtn) skipBtn.addEventListener("click", onSkip);
+  window.addEventListener("keydown", onKey);
+  window.addEventListener("resize", onResize);
+
+  raf = requestAnimationFrame(frame);
 }
