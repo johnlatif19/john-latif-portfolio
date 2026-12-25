@@ -50,28 +50,22 @@ export const CONTENT = {
   /* ---------- projects: replace these three ---------- */
   projects: [
     {
-      title: "Project one",
+      title: "John's Store",
+      titleAr: "متجر جون",
       year: "2026",
-      description: "One line on what it does and who it is for. Then one line on the part you built.",
-      tags: ["React", "Firebase"],
-      link: "#",                        // ← live URL or GitHub repo
-      placeholder: true
+      description: "A storefront for topping up in-game currency (PUBG Mobile and others): product picker, order flow and a Node/Express backend.",
+      descriptionAr: "موقع لشحن العملات الرقمية زي ببجي موبايل: اختيار الباقة، خطوات الطلب، وباك إند على Node و Express.",
+      tags: ["HTML", "CSS", "JS", "Node.js", "Express", "Firebase"],
+      link: "https://john-pubg-store.vercel.app"
     },
     {
-      title: "Project two",
+      title: "Husky Login",
+      titleAr: "هاسكي لوجين",
       year: "2026",
-      description: "Keep descriptions short. A recruiter reads the title, the stack, and the first sentence.",
-      tags: ["Node.js", "PostgreSQL"],
-      link: "#",
-      placeholder: true
-    },
-    {
-      title: "Project three",
-      year: "2025",
-      description: "Add a screenshot later if you want — the card is built to hold one.",
-      tags: ["JavaScript", "Cloudinary"],
-      link: "#",
-      placeholder: true
+      description: "A login screen with a mascot that covers its eyes while you type your password, sulks when you get it wrong, and throws hearts when you get in.",
+      descriptionAr: "شاشة تسجيل دخول فيها هاسكي بيغطي عينه لما تكتب الباسورد، وبيزعل لو غلطت، وبيرمي قلوب لما تدخل.",
+      tags: ["React", "CSS", "RTL"],
+      link: "https://login-test-john.vercel.app"
     }
   ],
 
