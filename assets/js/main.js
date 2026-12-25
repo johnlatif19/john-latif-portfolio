@@ -50,10 +50,11 @@ function buildContent() {
     `<li><a href="${s.href}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.label)}</a></li>`
   ).join("");
 
-  /* email */
+  /* whatsapp — the href is used exactly as written in content.js */
   const mail = $("#mailLink");
-  mail.href = `mailto:${CONTENT.email}`;
-  $("#mailText").textContent = CONTENT.email;
+  const wa = CONTENT.whatsapp || "";
+  mail.href = wa;
+  $("#mailText").textContent = wa.replace(/^https?:\/\//, "");
 
   /* year */
   $("#year").textContent = String(new Date().getFullYear());
@@ -311,6 +312,11 @@ function boot() {
     const ny = (e.clientY / window.innerHeight) * 2 - 1;
     stage?.setPointer(nx, ny);
   }, { passive: true });
+
+  /* touch: the reveal follows the finger and closes when it lifts */
+  const lift = (e) => { if (e.pointerType && e.pointerType !== "mouse") stage?.setPointerActive(false); };
+  window.addEventListener("pointerup", lift);
+  window.addEventListener("pointercancel", lift);
 
   /* hide the loader once the first frame is up */
   const ready = () => {
