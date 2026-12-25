@@ -14,6 +14,7 @@ export const CONTENT = {
   availability: "Open to junior roles",
   location: "Alexandria, Egypt",
   whatsapp: "https://wa.me/johnlatiff",  // ← your WhatsApp link, exactly as it should open
+  whatsappLabel: "John Latif",           // ← the words shown on the big contact link
 
   /* ---------- the hero ----------
      The site always OPENS on the robot. `figure` is what the burn reveals:
@@ -26,7 +27,10 @@ export const CONTENT = {
   hero: {
     figure: "photo",
     photo: "assets/john.jpg",
-    photoAlt: "John Latif"
+    photoAlt: "John Latif",
+    /* where your face is in the photo, 0..1 across and down from the top-left.
+       The hover window uses it to line your face up with the robot's head. */
+    face: { x: 0.54, y: 0.21 }
   },
 
   /* ---------- the hoodie ---------- */
