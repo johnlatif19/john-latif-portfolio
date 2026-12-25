@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>John Latif — Frontend Developer</title>
+<meta name="description" content="John Latif, frontend developer in Alexandria, Egypt. Interfaces that move: React, Node, Firebase, PostgreSQL, Cloudinary.">
+<meta name="theme-color" content="#08080a">
+<meta property="og:title" content="John Latif — Frontend Developer">
+<meta property="og:description" content="A portfolio that opens on a machine.">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500&display=swap">
+<link rel="stylesheet" href="assets/css/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+
+<canvas id="scene" aria-hidden="true"></canvas>
+<div class="scrim" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+
+<div class="loader" id="loader" aria-hidden="true">
+  <span class="loader-mark" data-i18n="mark">JL</span>
+</div>
+
+<header class="nav" id="nav">
+  <a class="mark" href="#top" aria-label="John Latif, home"><span data-i18n="mark">JL</span></a>
+  <nav class="nav-links" aria-label="Sections">
+    <a href="#about" data-i18n="nav.about">About</a>
+    <a href="#work" data-i18n="nav.work">Work</a>
+    <a href="#contact" data-i18n="nav.contact">Contact</a>
+  </nav>
+  <div class="nav-end">
+    <span class="pill"><i class="dot" aria-hidden="true"></i><span data-i18n="available">Open to junior roles</span></span>
+    <button class="lang" id="lang" type="button" aria-label="Switch language"><span>AR</span></button>
+  </div>
+</header>
+
+<div class="rail" aria-hidden="true">
+  <span class="rail-bar"><i id="railFill"></i></span>
+  <span class="rail-label" id="railLabel">00 — Intro</span>
+</div>
+
+<main id="top">
+
+  <!-- ───────────────────────── INTRO + BURN ───────────────────────── -->
+  <section class="stage stage-hero" id="hero" data-stage="hero" data-label="Intro">
+    <div class="stage-inner">
+
+      <div class="hero-copy" id="heroCopy">
+        <p class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="hero.eyebrow">Portfolio — Alexandria, EG</span></p>
+        <h1 class="display">
+          <span class="line"><span class="word" data-i18n="hero.first">John</span></span>
+          <span class="line"><span class="word italic" data-i18n="hero.last">Latif</span></span>
+        </h1>
+        <div class="hero-foot">
+          <p class="role" data-i18n="hero.role">Frontend developer</p>
+          <p class="lede" data-i18n="hero.lede">I build interfaces that move — then make them fast.</p>
+        </div>
+      </div>
+
+      <div class="burn-copy" id="burnCopy">
+        <p class="eyebrow" data-i18n="burn.eyebrow">Act I</p>
+        <h2 class="display-sm" data-i18n="burn.title">It starts as a machine.</h2>
+        <p class="body" data-i18n="burn.body">Keep scrolling. The shell burns off, and what is left is still a machine — a cleaner one.</p>
+      </div>
+
+      <div class="reveal-copy" id="revealCopy">
+        <p class="eyebrow" data-i18n="reveal.eyebrow">Act II</p>
+        <h2 class="display-sm" data-i18n="reveal.title">Built, not photographed.</h2>
+        <p class="body" data-i18n="reveal.body">Every polygon you just saw is generated in the browser. No model files, no downloads, nothing to 404.</p>
+      </div>
+
+      <div class="scroll-cue" id="scrollCue">
+        <span data-i18n="cue">Scroll</span>
+        <i aria-hidden="true"></i>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ───────────────────────── HOODIE ───────────────────────── -->
+  <section class="stage stage-hoodie" id="hoodie" data-stage="hoodie" data-label="Hoodie">
+    <div class="stage-inner">
+      <div class="panel panel-left">
+        <p class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="hoodie.eyebrow">01 — Object</span></p>
+        <h2 class="display-sm" data-i18n="hoodie.title">The hoodie</h2>
+        <p class="body" data-i18n="hoodie.body">The uniform. Drag it to spin, pick a color, and it keeps the one you choose. Same fabric every late night.</p>
+        <div class="swatches" id="swatches" role="group" aria-label="Hoodie color"></div>
+        <p class="hint" data-i18n="hoodie.hint">Drag to spin · pick any color</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── LAPTOP ───────────────────────── -->
+  <section class="stage stage-laptop" id="laptop" data-stage="laptop" data-label="Screen">
+    <div class="stage-inner">
+      <div class="panel panel-right">
+        <p class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="laptop.eyebrow">02 — Screen</span></p>
+        <h2 class="display-sm" data-i18n="laptop.title">Where it gets built</h2>
+        <p class="body" data-i18n="laptop.body">Scroll and the lid opens. Everything in this section is the same kind of thing: HTML, CSS and a little JavaScript, shipped straight to the edge.</p>
+        <a class="arrow-link" href="#work" data-i18n="laptop.link">See the work</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── ABOUT ───────────────────────── -->
+  <section class="block" id="about" data-label="About">
+    <div class="wrap about-grid">
+      <div class="about-left">
+        <p class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="about.eyebrow">About</span></p>
+        <h2 class="display-sm" data-i18n="about.title">Eighteen, in Alexandria,<br>shipping on the front end.</h2>
+      </div>
+      <div class="about-right">
+        <p class="body body-lg" data-i18n="about.p1">I'm John Latif, a frontend developer. I care about the part of a product people actually touch: type that reads well, motion that explains something, and pages that stay quick on a slow connection.</p>
+        <p class="body" data-i18n="about.p2">I work in React with a Node and Express backend, Firebase or PostgreSQL underneath, and Cloudinary for images. Currently open to junior developer roles and freelance front-end work.</p>
+        <dl class="facts">
+          <div><dt data-i18n="about.f1k">Based in</dt><dd data-i18n="about.f1v">Alexandria, Egypt</dd></div>
+          <div><dt data-i18n="about.f2k">Focus</dt><dd data-i18n="about.f2v">Frontend, UI motion</dd></div>
+          <div><dt data-i18n="about.f3k">Status</dt><dd data-i18n="about.f3v">Open to junior roles</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── STACK ───────────────────────── -->
+  <section class="block" id="stack" data-label="Stack">
+    <div class="wrap">
+      <div class="block-head">
+        <p class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="stack.eyebrow">Stack</span></p>
+        <h2 class="display-sm" data-i18n="stack.title">What I build with</h2>
+      </div>
+      <ul class="stack-list" id="stackList"></ul>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── PROJECTS ───────────────────────── -->
+  <section class="block" id="work" data-label="Work">
+    <div class="wrap">
+      <div class="block-head">
+        <p class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="work.eyebrow">Selected work</span></p>
+        <h2 class="display-sm" data-i18n="work.title">Projects</h2>
+      </div>
+      <div class="projects" id="projects"></div>
+      <p class="note" data-i18n="work.note">Placeholder projects — swap them in <code>assets/js/content.js</code>.</p>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── CONTACT ───────────────────────── -->
+  <section class="block contact" id="contact" data-label="Contact">
+    <div class="wrap">
+      <p class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="contact.eyebrow">Contact</span></p>
+      <h2 class="display-sm contact-title" data-i18n="contact.title">Open to junior developer roles.</h2>
+      <a class="mail" id="mailLink" href="mailto:hello@example.com"><span id="mailText">hello@example.com</span><i aria-hidden="true">↗</i></a>
+      <div class="contact-foot">
+        <ul class="socials" id="socials"></ul>
+        <p class="colophon"><span data-i18n="contact.built">Built with Three.js, no build step.</span> © <span id="year">2026</span> John Latif</p>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<noscript>
+  <p style="position:fixed;inset:auto 0 0 0;padding:16px;background:#111;color:#f3f0ea;text-align:center;font-family:system-ui">This portfolio uses JavaScript and WebGL for the 3D scenes. Everything below still works with JavaScript on.</p>
+</noscript>
+
+<script type="module" src="assets/js/main.js"></script>
+</body>
+</html>
