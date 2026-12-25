@@ -54,7 +54,9 @@ function buildContent() {
   const mail = $("#mailLink");
   const wa = CONTENT.whatsapp || "";
   mail.href = wa;
-  $("#mailText").textContent = wa.replace(/^https?:\/\//, "");
+  /* the words on the link are the name, not the URL: the link still opens the
+     exact string above */
+  $("#mailText").textContent = CONTENT.whatsappLabel || "John Latif";
 
   /* year */
   $("#year").textContent = String(new Date().getFullYear());
@@ -308,6 +310,14 @@ function boot() {
   });
 
   window.addEventListener("pointermove", (e) => {
+    const nx = (e.clientX / window.innerWidth) * 2 - 1;
+    const ny = (e.clientY / window.innerHeight) * 2 - 1;
+    stage?.setPointer(nx, ny);
+  }, { passive: true });
+
+  /* a finger down is also a position: without this a tap would not open the
+     reveal until the finger moved */
+  window.addEventListener("pointerdown", (e) => {
     const nx = (e.clientX / window.innerWidth) * 2 - 1;
     const ny = (e.clientY / window.innerHeight) * 2 - 1;
     stage?.setPointer(nx, ny);
