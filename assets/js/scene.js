@@ -32,9 +32,6 @@ function applyBurn(mat, uniforms) {
     shader.uniforms.uHoverR = uniforms.uHoverR;
     shader.uniforms.uAspect = uniforms.uAspect;
     shader.uniforms.uHasPhoto = uniforms.uHasPhoto;
-    shader.uniforms.uPhotoBox = uniforms.uPhotoBox;
-    shader.uniforms.uPhoto = uniforms.uPhoto;
-    shader.uniforms.uRobotInv = uniforms.uRobotInv;
 
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vWPos;")
@@ -54,9 +51,6 @@ function applyBurn(mat, uniforms) {
         uniform float uHoverR;
         uniform float uAspect;
         uniform float uHasPhoto;
-        uniform vec4 uPhotoBox;
-        uniform mat4 uRobotInv;
-        uniform sampler2D uPhoto;
         varying vec3 vWPos;
         float bh(vec3 p){
           p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
@@ -80,26 +74,20 @@ function applyBurn(mat, uniforms) {
         float ember = smoothstep(0.10, 0.0, field - front);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.7, 0.44, 0.07), ember * 0.95);
 
-        /* hover reveal: a soft round window through the shell, showing the photo.
-           Same ember colour as the burn, so it reads as the same material. */
+        /* hover reveal: cut a real hole through the shell over the pointer.
+           The photo plane behind the robot shows through it, so whatever the
+           hole lands on is a correctly oriented patch of the photo at its own
+           natural scale. A thin ember lip sits on the hole's edge only. */
         if (uHoverAmt > 0.002 && uHasPhoto > 0.5) {
           vec2 sp = gl_FragCoord.xy / uRes * 2.0 - 1.0;
           vec2 hv = (sp - uHover) * vec2(uAspect, 1.0);
           float hd = length(hv);
           float r = uHoverR;
-          float inside = 1.0 - smoothstep(r * 0.93, r, hd);
-          if (inside > 0.002) {
-            vec2 uv = vec2((sp.x - uPhotoBox.x) / uPhotoBox.z,
-                           (sp.y - uPhotoBox.y) / uPhotoBox.w);
-            vec3 me = texture2D(uPhoto, clamp(uv, 0.002, 0.998)).rgb;
-            /* shading so the window reads as depth, not a sticker */
-            float vign = smoothstep(r, r * 0.45, hd);
-            me *= mix(0.45, 1.0, vign);
-            me = mix(me, me * vec3(1.08, 1.0, 0.92), 0.7);
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, me, inside * uHoverAmt);
+          if (r > 0.004) {
+            if (hd < r * 0.93) discard;
+            float lip = 1.0 - smoothstep(r * 0.93, r, hd);
+            gl_FragColor.rgb += vec3(1.85, 0.50, 0.10) * lip * uHoverAmt * 2.0;
           }
-          float rim = smoothstep(r * 0.95, r * 1.0, hd) * (1.0 - smoothstep(r * 1.0, r * 1.045, hd));
-          gl_FragColor.rgb += vec3(1.9, 0.52, 0.10) * rim * uHoverAmt * 1.35;
         }
         #include <tonemapping_fragment>`);
   };
@@ -309,19 +297,19 @@ export function createStage(canvas, opts = {}) {
 
   const burnU = { uBurn: { value: 0 }, uYMin: { value: -0.40 }, uYMax: { value: 0.40 } };
 
-  /* hover reveal uniforms (shares the burn material, no extra pass) */
-  const blankTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
-  blankTex.needsUpdate = true;
+  /* where his face sits in the photo, 0..1 from the top-left. Only the hover
+     reveal uses it: it is what lines his face up with the robot's head. */
+  const FACE = (CONTENT.hero && CONTENT.hero.face) || { x: 0.54, y: 0.21 };
+  let PHOTO_ASPECT = 0.8;
+
+  /* hover reveal uniforms (the shell cuts a hole; the photo plane shows through) */
   const hoverU = {
     uHover: { value: new THREE.Vector2(0, 0) },
     uRes: { value: new THREE.Vector2(1, 1) },
     uHoverAmt: { value: 0 },
     uHoverR: { value: 0.3 },
     uAspect: { value: 1 },
-    uHasPhoto: { value: 0 },
-    uPhotoBox: { value: new THREE.Vector4(0, 0, 1, 1) },
-    uPhoto: { value: blankTex },
-    uRobotInv: { value: new THREE.Matrix4() }
+    uHasPhoto: { value: 0 }
   };
   Object.assign(burnU, hoverU);
 
@@ -398,6 +386,46 @@ export function createStage(canvas, opts = {}) {
 
   const photoPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 1.075), photoMat);
   photoGroup.add(glowPlane, cardPlane, photoPlane);
+
+  /* the same plane, seen through the hover hole. It keeps only the part that
+     falls inside the hole, so the shell reads as cut open and the photo as
+     sitting behind it — the patch is always the photo's own pixels, upright,
+     at its own scale, wherever the pointer is. */
+  const hoverPhotoMat = new THREE.MeshBasicMaterial({
+    transparent: true, opacity: 1, toneMapped: false, depthWrite: true
+  });
+  hoverPhotoMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uHover = hoverU.uHover;
+    shader.uniforms.uRes = hoverU.uRes;
+    shader.uniforms.uHoverR = hoverU.uHoverR;
+    shader.uniforms.uHoverAmt = hoverU.uHoverAmt;
+    shader.uniforms.uAspect = hoverU.uAspect;
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>
+        uniform vec2 uHover;
+        uniform vec2 uRes;
+        uniform float uHoverR;
+        uniform float uHoverAmt;
+        uniform float uAspect;`)
+      .replace("#include <tonemapping_fragment>", `
+        vec2 sp = gl_FragCoord.xy / uRes * 2.0 - 1.0;
+        vec2 hv = (sp - uHover) * vec2(uAspect, 1.0);
+        float hd = length(hv);
+        float r = uHoverR;
+        if (uHoverAmt < 0.002 || r < 0.004 || hd > r * 0.99) discard;
+        float vig = 1.0 - smoothstep(r * 0.52, r, hd);
+        gl_FragColor.rgb *= mix(0.76, 1.0, vig);
+        #include <tonemapping_fragment>`);
+  };
+
+  /* the photo, sized to the robot and parked behind the shell: this is what the
+     hover hole opens onto. Only the part inside the hole is ever drawn, so it
+     never reads as a rectangle lying over the robot. */
+  const hoverGroup = new THREE.Group();
+  const hoverPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), hoverPhotoMat);
+  hoverGroup.add(hoverPlane);
+  hoverGroup.visible = false;
+  robotRoot.add(hoverGroup);
   photoGroup.visible = false;
   robotRoot.add(photoGroup);
 
@@ -411,16 +439,14 @@ export function createStage(canvas, opts = {}) {
       const img = tex.image;
       photoMat.map = makePhotoTexture(img, img.width / img.height);
       photoMat.needsUpdate = true;
+      hoverPhotoMat.map = photoMat.map;
+      hoverPhotoMat.needsUpdate = true;
+      PHOTO_ASPECT = img.width / img.height;
       photoLoaded = true;
 
-      /* the same image is sampled by the hover shader */
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.generateMipmaps = false;
-      tex.minFilter = THREE.LinearFilter;
-      tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-      hoverU.uPhoto.value = tex;
+      /* the hover hole shows this same photo plane, so it only needs to know
+         that a photo exists */
       hoverU.uHasPhoto.value = 1;
-      photoAspect.value = tex.image.width / tex.image.height;
       refreshBounds();
     },
     undefined,
@@ -461,7 +487,7 @@ export function createStage(canvas, opts = {}) {
   let hoodieSpin = 0;
   let hoverAmt = 0;
   let hoverHit = false;
-  let pointerActive = true;
+  let pointerActive = false;   /* only a real pointer turns the reveal on */
   let lastHitTest = 0;
   const hoverPos = new THREE.Vector2(0, 0);
   const raycaster = new THREE.Raycaster();
@@ -502,55 +528,25 @@ export function createStage(canvas, opts = {}) {
     hoverU.uAspect.value = W / H;
   }
 
-  /* burn mapping needs the robot's real height on screen */
+  /* burn mapping needs the robot's real height on screen, and the hover photo
+     needs the robot's real box so his head lands in its head */
   function refreshBounds() {
     robotRoot.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(shellRobot.group);
     burnU.uYMin.value = box.min.y;
     burnU.uYMax.value = box.max.y;
 
-  }
-
-  /* the robot's on-screen rect, so the reveal lines up with his body:
-     his head sits over the robot's head, his feet over its feet */
-  const cornerV = new THREE.Vector3();
-  const robotLocalBox = new THREE.Box3();
-  (function measureRobot() {
-    robotRoot.updateMatrixWorld(true);
-    const world = new THREE.Box3().setFromObject(shellRobot.group);
-    const inv = new THREE.Matrix4().copy(robotRoot.matrixWorld).invert();
-    robotLocalBox.copy(world).applyMatrix4(inv);
-  })();
-  const photoAspect = { value: 0.8 };
-
-  const rectM = new THREE.Matrix4();
-  function updatePhotoRect() {
-    /* front-facing transform only: the robot idles on Y, and the photo must not
-       swim across the shell as it turns */
-    rectM.makeRotationY(0);
-    rectM.scale(robotRoot.scale);
-    rectM.setPosition(robotRoot.position);
-    let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
-    const b = robotLocalBox;
-    for (let i = 0; i < 8; i++) {
-      cornerV.set(
-        (i & 1) ? b.max.x : b.min.x,
-        (i & 2) ? b.max.y : b.min.y,
-        (i & 4) ? b.max.z : b.min.z
-      );
-      cornerV.applyMatrix4(rectM).project(camera);
-      if (cornerV.x < minX) minX = cornerV.x;
-      if (cornerV.x > maxX) maxX = cornerV.x;
-      if (cornerV.y < minY) minY = cornerV.y;
-      if (cornerV.y > maxY) maxY = cornerV.y;
-    }
-    const bw = Math.max(0.001, maxX - minX);
-    const bh = Math.max(0.001, maxY - minY);
-    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-    /* cover the box without stretching the photo */
-    const h = Math.max(bh, bw / photoAspect.value);
-    const w = h * photoAspect.value;
-    hoverU.uPhotoBox.value.set(cx - w / 2, cy - h / 2, w, h);
+    const local = box.clone().applyMatrix4(new THREE.Matrix4().copy(robotRoot.matrixWorld).invert());
+    const H = Math.max(0.2, local.max.y - local.min.y);
+    /* his head is about this tall in the photo and the robot's head about that:
+       matching them puts the window at a natural scale on his face */
+    const P = H * 0.88;
+    const Wd = P * PHOTO_ASPECT;
+    hoverPlane.scale.set(Wd, P, 1);
+    const top = local.max.y + H * 0.085;
+    const cy = top - P / 2;
+    const cx = (local.min.x + local.max.x) / 2 - (FACE.x - 0.5) * Wd;
+    hoverGroup.position.set(cx, cy, 0);
   }
 
   /* ---------- burn materials ---------- */
@@ -559,8 +555,37 @@ export function createStage(canvas, opts = {}) {
     m.transparent = true;
     applyBurn(m, burnU);
   });
+  /* the visor and the rings sit in front of the shell too, so they get the same
+     cut: whatever the hole opens onto, nothing of the robot crosses it */
+  function applyHoverCut(mat, uniforms) {
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uHover = uniforms.uHover;
+      shader.uniforms.uRes = uniforms.uRes;
+      shader.uniforms.uHoverAmt = uniforms.uHoverAmt;
+      shader.uniforms.uHoverR = uniforms.uHoverR;
+      shader.uniforms.uAspect = uniforms.uAspect;
+      shader.uniforms.uHasPhoto = uniforms.uHasPhoto;
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>
+          uniform vec2 uHover;
+          uniform vec2 uRes;
+          uniform float uHoverAmt;
+          uniform float uHoverR;
+          uniform float uAspect;
+          uniform float uHasPhoto;`)
+        .replace("#include <tonemapping_fragment>", `
+          if (uHoverAmt > 0.002 && uHasPhoto > 0.5) {
+            vec2 sp = gl_FragCoord.xy / uRes * 2.0 - 1.0;
+            vec2 hv = (sp - uHover) * vec2(uAspect, 1.0);
+            if (length(hv) < uHoverR * 0.93) discard;
+          }
+          #include <tonemapping_fragment>`);
+    };
+    mat.needsUpdate = true;
+  }
+
   const glowMats = [shellRobot.materials.glow];
-  glowMats.forEach((m) => { m.transparent = true; });
+  glowMats.forEach((m) => { m.transparent = true; applyHoverCut(m, burnU); });
 
   const coreMats = [coreRobot.materials.shell, coreRobot.materials.joint, coreRobot.materials.glow];
   coreMats.forEach((m) => { m.transparent = true; m.opacity = 0; });
@@ -626,8 +651,7 @@ export function createStage(canvas, opts = {}) {
       hoverPos.y = lerp(hoverPos.y, -pointer.ty, Math.min(1, dt * 9));
       hoverU.uHover.value.copy(hoverPos);
       hoverU.uHoverAmt.value = hoverEase;
-      hoverU.uHoverR.value = (isMobile ? 0.18 : 0.23) * (0.05 + 0.95 * hoverEase) * breathe;
-      if (hoverAmt > 0 || hoverWant) updatePhotoRect();
+      hoverU.uHoverR.value = (isMobile ? 0.10 : 0.13) * (0.05 + 0.95 * hoverEase) * breathe;
 
       embers.visible = burn > 0.001 && burn < 0.999;
       emberMat.uniforms.uTime.value = t;
@@ -638,20 +662,31 @@ export function createStage(canvas, opts = {}) {
 
       /* what the burn reveals */
       const usePhoto = wantPhoto && photoLoaded;
-      photoGroup.visible = usePhoto && reveal > 0.001 && w.robot > 0.03;
+      const revealOn = reveal > 0.001 && w.robot > 0.03;
+      /* the hover hole is a hole in the shell: this plane is what shows through */
+      const hoverOn = hoverAmt > 0.001;
+      photoGroup.visible = usePhoto && (revealOn || hoverOn);
       coreRobot.group.visible = !usePhoto && reveal > 0.001;
 
       /* framing is set every frame, visible or not: the hover reveal reads this
          plane's on-screen rect, and it must match the photo that lands there */
-      photoGroup.scale.setScalar(photoGroup.visible ? 0.94 + 0.06 * reveal : 1);
+      photoGroup.scale.setScalar(revealOn ? 0.94 + 0.06 * reveal : 1);
       photoGroup.position.set(isMobile ? 0 : 0.06, 0.03, 0);
       photoGroup.rotation.y = -robotRoot.rotation.y + pointer.x * 0.05;
       photoGroup.rotation.x = -robotRoot.rotation.x;
 
       if (photoGroup.visible) {
-        photoMat.opacity = reveal * w.robot;
-        cardMat.opacity = reveal * w.robot;
-        glowMat.opacity = reveal * w.robot * 0.9;
+        const a = revealOn ? reveal * w.robot : 0;
+        photoMat.opacity = a;
+        cardMat.opacity = a;
+        glowMat.opacity = a * 0.9;
+      }
+      /* the hover hole: the photo behind the shell, drawn only inside the hole */
+      hoverGroup.visible = hoverOn && photoLoaded && w.robot > 0.5;
+      if (hoverGroup.visible) {
+        hoverGroup.rotation.y = -robotRoot.rotation.y;
+        hoverGroup.rotation.x = -robotRoot.rotation.x;
+        hoverPhotoMat.opacity = Math.min(1, hoverAmt * 2.6);
       }
       if (coreRobot.group.visible) {
         const o = reveal * w.robot;
@@ -749,6 +784,8 @@ export function createStage(canvas, opts = {}) {
   window.addEventListener("resize", () => { layout(); refreshBounds(); });
 
   /* ---------- public API ---------- */
+
+
   return {
     start() {
       if (running) return;
